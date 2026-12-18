@@ -8,11 +8,14 @@ def db():
     c.executescript('''CREATE TABLE IF NOT EXISTS cafes(id INTEGER PRIMARY KEY,name TEXT NOT NULL,city TEXT,address TEXT,plan TEXT DEFAULT 'Basic',status TEXT DEFAULT 'Aktif');
     CREATE TABLE IF NOT EXISTS categories(id INTEGER PRIMARY KEY,name TEXT NOT NULL,sort_order INTEGER DEFAULT 0,is_visible INTEGER DEFAULT 1);
     CREATE TABLE IF NOT EXISTS menu_items(id INTEGER PRIMARY KEY,name TEXT NOT NULL,description TEXT,category_id INTEGER,price INTEGER NOT NULL,is_available INTEGER DEFAULT 1); 
-    CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY,order_no TEXT UNIQUE,table_no TEXT,total INTEGER,status TEXT,payment_status TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);''')
+    CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY,order_no TEXT UNIQUE,table_no TEXT,total INTEGER,status TEXT,payment_status TEXT DEFAULT 'pending',payment_method TEXT DEFAULT 'qris',idempotency_key TEXT UNIQUE,items_json TEXT DEFAULT '[]',created_at TEXT DEFAULT CURRENT_TIMESTAMP);''')
     if c.execute('select count(*) n from cafes').fetchone()['n']==0: c.execute("insert into cafes(name,city,address,plan) values ('Kafe Kopi 7','Yogyakarta','Jl. Kaliurang KM 5','Pro'),('Warung Senja','Sleman','Jl. Gejayan','Basic')")
     if c.execute('select count(*) n from categories').fetchone()['n']==0:
         c.executemany('insert into categories(name,sort_order) values (?,?)',[('Kopi',1),('Makanan',2),('Snack',3)])
         c.executemany('insert into menu_items(name,description,category_id,price) values (?,?,?,?)',[('Kopi Susu Gula Aren','Espresso, susu, gula aren',1,18000),('Nasi Goreng Kampung','Nasi goreng dengan telur',2,22000),('Pisang Keju','Pisang goreng, keju, susu',3,16000)])
+    for col,typ in [('payment_method',"TEXT DEFAULT 'qris'"),('idempotency_key','TEXT'),('items_json',"TEXT DEFAULT '[]'")]:
+        try: c.execute(f'ALTER TABLE orders ADD COLUMN {col} {typ}')
+        except sqlite3.OperationalError: pass
     c.commit(); return c
 
 def rows(c,q,args=()): return [dict(x) for x in c.execute(q,args).fetchall()]
@@ -35,8 +38,17 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         p=urllib.parse.urlparse(self.path).path; c=db(); n=int(self.headers.get('Content-Length',0)); data=json.loads(self.rfile.read(n) or '{}')
         if p=='/api/orders':
-            items=data.get('items',[]); total=sum(int(x.get('price',0))*int(x.get('qty',1)) for x in items); no='SD-'+str(c.execute('select coalesce(max(id),0)+1 n from orders').fetchone()['n']).zfill(4)
-            cur=c.execute("insert into orders(order_no,table_no,total,status,payment_status) values (?,?,?,?,?)",(no,data.get('table_no','7'),total,'baru','paid')); c.commit(); return self.send(201,{'id':cur.lastrowid,'order_no':no,'total':total,'status':'baru','payment_status':'paid'})
+            items=data.get('items',[]); key=data.get('idempotency_key')
+            if key:
+                old=c.execute('select * from orders where idempotency_key=?',(key,)).fetchone()
+                if old: return self.send(200,dict(old))
+            if not items or len(items)>50: return self.send(400,{'error':'Item pesanan tidak valid'})
+            total=sum(int(x.get('price',0))*int(x.get('qty',1)) for x in items)
+            if total<=0: return self.send(400,{'error':'Total pesanan tidak valid'})
+            no='SD-'+str(c.execute('select coalesce(max(id),0)+1 n from orders').fetchone()['n']).zfill(4)
+            payment=data.get('payment_method','qris'); paid='paid' if payment=='cash' else 'pending'
+            cur=c.execute("insert into orders(order_no,table_no,total,status,payment_status,payment_method,idempotency_key,items_json) values (?,?,?,?,?,?,?,?)",(no,str(data.get('table_no','7'))[:20],total,'baru',paid,payment,key,json.dumps(items,ensure_ascii=False)))
+            c.commit(); return self.send(201,{'id':cur.lastrowid,'order_no':no,'total':total,'status':'baru','payment_status':paid,'payment_method':payment})
         if p=='/api/menu':
             cur=c.execute('insert into menu_items(name,description,category_id,price) values (?,?,?,?)',(data['name'],data.get('description',''),data.get('category_id'),data['price'])); c.commit(); return self.send(201,{'id':cur.lastrowid})
         return self.send(404,{'error':'Route not found'})
