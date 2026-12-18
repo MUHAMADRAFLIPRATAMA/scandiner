@@ -51,6 +51,11 @@ class H(BaseHTTPRequestHandler):
             c.commit(); return self.send(201,{'id':cur.lastrowid,'order_no':no,'total':total,'status':'baru','payment_status':paid,'payment_method':payment})
         if p=='/api/menu':
             cur=c.execute('insert into menu_items(name,description,category_id,price) values (?,?,?,?)',(data['name'],data.get('description',''),data.get('category_id'),data['price'])); c.commit(); return self.send(201,{'id':cur.lastrowid})
+        if p=='/api/cafes':
+            name=str(data.get('name','')).strip()
+            if not name: return self.send(400,{'error':'Nama kafe wajib diisi'})
+            cur=c.execute('insert into cafes(name,city,address,plan) values (?,?,?,?)',(name,data.get('city',''),data.get('address',''),data.get('plan','Basic'))); c.commit()
+            return self.send(201,{'id':cur.lastrowid,'name':name,'city':data.get('city',''),'address':data.get('address',''),'plan':data.get('plan','Basic'),'status':'Aktif'})
         return self.send(404,{'error':'Route not found'})
     def do_PUT(self):
         p=urllib.parse.urlparse(self.path).path; c=db(); data=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or '{}'); parts=p.split('/')
