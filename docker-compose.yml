@@ -1,0 +1,18 @@
+services:
+  scandiner:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      PORT: 8000
+      DB_PATH: /data/scandiner.db
+    volumes:
+      - scandiner_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+volumes:
+  scandiner_data:
