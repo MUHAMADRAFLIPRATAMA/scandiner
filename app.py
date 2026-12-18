@@ -31,7 +31,7 @@ class H(BaseHTTPRequestHandler):
         if p=='/api/stats':
             return self.send(200,{'orders':c.execute("select count(*) n from orders where payment_status='paid'").fetchone()['n'],'revenue':c.execute("select coalesce(sum(total),0) n from orders where payment_status='paid'").fetchone()['n'],'cafes':c.execute('select count(*) n from cafes').fetchone()['n'],'active':c.execute("select count(*) n from orders where status in ('baru','diproses','siap')").fetchone()['n']})
         if p.startswith('/api/') : return self.send(404,{'error':'Route not found'})
-        f=STATIC/('customer.html' if p=='/customer' else 'index.html'); return self.send(200,f.read_bytes(),'text/html; charset=utf-8')
+        f=STATIC/'index.html'; return self.send(200,f.read_bytes(),'text/html; charset=utf-8')
     def do_POST(self):
         p=urllib.parse.urlparse(self.path).path; c=db(); n=int(self.headers.get('Content-Length',0)); data=json.loads(self.rfile.read(n) or '{}')
         if p=='/api/orders':
