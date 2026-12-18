@@ -31,7 +31,7 @@ class H(BaseHTTPRequestHandler):
         if p=='/api/stats':
             return self.send(200,{'orders':c.execute("select count(*) n from orders where payment_status='paid'").fetchone()['n'],'revenue':c.execute("select coalesce(sum(total),0) n from orders where payment_status='paid'").fetchone()['n'],'cafes':c.execute('select count(*) n from cafes').fetchone()['n'],'active':c.execute("select count(*) n from orders where status in ('baru','diproses','siap')").fetchone()['n']})
         if p.startswith('/api/') : return self.send(404,{'error':'Route not found'})
-        f=STATIC/'index.html'; return self.send(200,f.read_bytes(),'text/html; charset=utf-8')
+        f=STATIC/('customer.html' if p=='/customer' else 'index.html'); return self.send(200,f.read_bytes(),'text/html; charset=utf-8')
     def do_POST(self):
         p=urllib.parse.urlparse(self.path).path; c=db(); n=int(self.headers.get('Content-Length',0)); data=json.loads(self.rfile.read(n) or '{}')
         if p=='/api/orders':
@@ -39,6 +39,17 @@ class H(BaseHTTPRequestHandler):
             cur=c.execute("insert into orders(order_no,table_no,total,status,payment_status) values (?,?,?,?,?)",(no,data.get('table_no','7'),total,'baru','paid')); c.commit(); return self.send(201,{'id':cur.lastrowid,'order_no':no,'total':total,'status':'baru','payment_status':'paid'})
         if p=='/api/menu':
             cur=c.execute('insert into menu_items(name,description,category_id,price) values (?,?,?,?)',(data['name'],data.get('description',''),data.get('category_id'),data['price'])); c.commit(); return self.send(201,{'id':cur.lastrowid})
+        return self.send(404,{'error':'Route not found'})
+    def do_PUT(self):
+        p=urllib.parse.urlparse(self.path).path; c=db(); data=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or '{}'); parts=p.split('/')
+        if len(parts)==4 and parts[2]=='menu':
+            c.execute('update menu_items set name=?,description=?,category_id=?,price=?,is_available=? where id=?',(data['name'],data.get('description',''),data.get('category_id'),data['price'],data.get('is_available',1),parts[3])); c.commit(); return self.send(200,{'ok':True})
+        if len(parts)==4 and parts[2]=='orders':
+            c.execute('update orders set status=? where id=?',(data['status'],parts[3])); c.commit(); return self.send(200,{'ok':True})
+        return self.send(404,{'error':'Route not found'})
+    def do_DELETE(self):
+        p=self.path.split('/'); c=db()
+        if len(p)==4 and p[2]=='menu': c.execute('delete from menu_items where id=?',(p[3],)); c.commit(); return self.send(200,{'ok':True})
         return self.send(404,{'error':'Route not found'})
     def log_message(self,*a): pass
 if __name__=='__main__': db().close(); ThreadingHTTPServer(('0.0.0.0',int(os.environ.get('PORT','8000'))),H).serve_forever()
